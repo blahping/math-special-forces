@@ -420,6 +420,30 @@
       "kunai", "shotgun", "boomerang", "lightning", "guardian", "shield", "brick",
       "soccer", "rocket", "drill", "molotov", "laser", "droneA", "droneB", "durian", "mine",
     ]);
+    const DAMAGE = {
+      arrow: 6,
+      fan: 4,
+      track: 7,
+      orbit: 8,
+      rocket: 9,
+      blast: 6,
+      drill: 7,
+      thorn: 5,
+      drone: 5,
+      brick: 3,
+      lightning: 8,
+      laser: 12,
+      guardian: 4,
+      shield: 3,
+      fire: 4,
+      mine: 14,
+    };
+    const masterCard = {
+      id: "master",
+      title: "어쩌다 이지경까지",
+      text: "당신은 기하,미적,확통을 마스터한 괴짜다.",
+      apply() {},
+    };
     let synergyTimer = 0;
 
     const synergyLabel = document.getElementById("synergy-label");
@@ -529,6 +553,22 @@
       return names;
     }
 
+    function ownedIn(weapon) {
+      let count = 0;
+      for (const id of owned) {
+        if (WEAPON_IDS.has(id) === weapon) count += 1;
+      }
+      return count;
+    }
+
+    function canOffer(def) {
+      const level = levels[def.id] || 0;
+      if (level >= 5) return false;
+      const weapon = WEAPON_IDS.has(def.id);
+      if (!owned.has(def.id) && ownedIn(weapon) >= 5) return false;
+      return true;
+    }
+
     function cardWeight(def) {
       if (def.id === "shield" && playTime < 180) return 1.3;
       return 1;
@@ -555,14 +595,13 @@
     }
 
     function openCards() {
-      const pool = cardDefs.filter((def) => !WEAPON_IDS.has(def.id) || (levels[def.id] || 0) < 5);
-      if (pool.length === 0) return;
+      const pool = cardDefs.filter(canOffer);
       choosing = true;
       endTouch();
       touchLayer.style.pointerEvents = "none";
       pausedLabel.hidden = true;
       pauseBtn.disabled = true;
-      offered = takeWeighted(pool, Math.min(3, pool.length));
+      offered = pool.length ? takeWeighted(pool, Math.min(3, pool.length)) : [masterCard];
       cardRow.replaceChildren();
       for (const def of offered) {
         const button = document.createElement("button");
@@ -570,9 +609,9 @@
         button.className = "card";
         const title = document.createElement("strong");
         const nextLevel = (levels[def.id] || 0) + 1;
-        title.textContent = WEAPON_IDS.has(def.id)
-          ? def.title + "  " + nextLevel + "/5"
-          : def.title;
+        title.textContent = def.id === "master"
+          ? def.title
+          : def.title + "  " + nextLevel + "/5";
         const body = document.createElement("span");
         body.textContent = def.text;
         button.append(title, body);
@@ -583,10 +622,13 @@
     }
 
     function chooseCard(def) {
-      if (WEAPON_IDS.has(def.id) && (levels[def.id] || 0) >= 5) return;
-      def.apply();
-      owned.add(def.id);
-      levels[def.id] = (levels[def.id] || 0) + 1;
+      if (def.id !== "master") {
+        if ((levels[def.id] || 0) >= 5) return;
+        if (!canOffer(def) && !owned.has(def.id)) return;
+        def.apply();
+        owned.add(def.id);
+        levels[def.id] = (levels[def.id] || 0) + 1;
+      }
       const names = unlockSynergies();
       gauge -= gaugeNeed;
       if (gauge < 0) gauge = 0;
@@ -844,7 +886,7 @@
             pending.push(obj);
           }
         }
-        for (const obj of pending) strike(obj);
+        for (const obj of pending) strike(obj, DAMAGE.shield);
       }
 
       for (let i = pluses.length - 1; i >= 0; i--) {
@@ -903,11 +945,11 @@
           if (Math.hypot(plus.x - shot.x, plus.y - shot.y) < hitRadius) {
             shot.hit.add(plus);
             const boom = shot.boom;
-            strike(plus);
+            strike(plus, shot.dmg || DAMAGE.arrow);
             if (boom > 0) {
               for (const other of hostiles()) {
                 if (other === plus) continue;
-                if (Math.hypot(other.x - shot.x, other.y - shot.y) < boom) strike(other);
+                if (Math.hypot(other.x - shot.x, other.y - shot.y) < boom) strike(other, DAMAGE.blast);
               }
             }
             if (mods.redirect && (shot.pierce === Infinity || shot.pierce > 0)) {
@@ -940,21 +982,40 @@
       }
 
       guardianAngle += dt * mods.guardSpin;
-      for (let n = 0; n < mods.guardians; n++) {
-        const angle = guardianAngle + (Math.PI * 2 * n) / mods.guardians;
-        const gx = man.x + Math.cos(angle) * 92;
-        const gy = man.y - 40 + Math.sin(angle) * 92;
+      if (mods.guardians > 0) {
+        const guards = [];
+        for (let n = 0; n < mods.guardians; n++) {
+          const angle = guardianAngle + (Math.PI * 2 * n) / mods.guardians;
+          guards.push({
+            x: man.x + Math.cos(angle) * 92,
+            y: man.y - 40 + Math.sin(angle) * 92,
+          });
+        }
         for (const foe of hostiles()) {
           if (bosses.includes(foe)) continue;
-          if (Math.hypot(foe.x - gx, foe.y - gy) < mods.guardHit) strike(foe);
+          let near = false;
+          for (const guard of guards) {
+            if (Math.hypot(foe.x - guard.x, foe.y - guard.y) < mods.guardHit) near = true;
+          }
+          if (!near) continue;
+          foe.guardT = (foe.guardT || 0) - dt;
+          if (foe.guardT <= 0) {
+            foe.guardT = 0.5;
+            strike(foe, DAMAGE.guardian);
+          }
         }
       }
 
       for (const fire of fires) {
         fire.life -= dt;
         const radius = fire.r || mods.fireRadius;
-        for (let i = pluses.length - 1; i >= 0; i--) {
-          if (Math.hypot(pluses[i].x - fire.x, pluses[i].y - fire.y) < radius) killPlus(pluses[i]);
+        for (const foe of hostiles()) {
+          if (Math.hypot(foe.x - fire.x, foe.y - fire.y) >= radius) continue;
+          foe.burnT = (foe.burnT || 0) - dt;
+          if (foe.burnT <= 0) {
+            foe.burnT = 0.4;
+            strike(foe, DAMAGE.fire);
+          }
         }
       }
       for (let i = fires.length - 1; i >= 0; i--) {
@@ -994,7 +1055,7 @@
           }
           for (const plus of victims) {
             flashes.push({ x1: mine.x, y1: mine.y, x2: plus.x, y2: plus.y, life: 0.12 });
-            killPlus(plus);
+            strike(plus, DAMAGE.mine);
           }
           if (mods.mineFire) {
             fires.push({ x: mine.x, y: mine.y, life: mods.fireLife, r: mods.fireRadius + 16 });
@@ -1077,15 +1138,24 @@
         .sort((a, b) => a.pri - b.pri || a.dist - b.dist);
     }
 
-    function spawnMarked(list, x, y) {
-      if (Math.random() < 0.04) {
-        physics.push({ x, y, physics: true });
-        return;
-      }
-      list.push({ x, y });
+    function enemyMaxHp() {
+      return 10 + Math.floor(playTime / 60) * 4;
     }
 
-    function strike(obj) {
+    function spawnMarked(list, x, y) {
+      const maxHp = enemyMaxHp();
+      if (Math.random() < 0.04) {
+        physics.push({ x, y, physics: true, hp: maxHp, maxHp });
+        return;
+      }
+      list.push({ x, y, hp: maxHp, maxHp });
+    }
+
+    function strike(obj, dmg) {
+      if (!obj || obj.hp == null || obj.hp <= 0) return;
+      obj.hp -= dmg;
+      if (obj.hp > 0) return;
+      obj.hp = 0;
       if (obj.physics) {
         const pi = physics.indexOf(obj);
         if (pi >= 0) {
@@ -1109,12 +1179,9 @@
       }
       const bi = bosses.indexOf(obj);
       if (bi >= 0) {
-        bosses[bi].hp -= 10;
-        if (bosses[bi].hp <= 0) {
-          dropGrains(bosses[bi].x, bosses[bi].y);
-          bosses.splice(bi, 1);
-          addScore(300);
-        }
+        dropGrains(bosses[bi].x, bosses[bi].y);
+        bosses.splice(bi, 1);
+        addScore(300);
       }
     }
 
@@ -1524,8 +1591,15 @@
       if (hostiles().length === 0) return;
       const originX = man.x;
       const originY = man.y - 40;
-      function makeShot(angle, lifeScale = 1) {
+      function makeShot(angle, lifeScale = 1, dmg) {
         const speed = 560 * mods.shotSpeed;
+        const style = mods.homing ? "track"
+          : mods.boomerang ? "orbit"
+          : mods.boom > 0 ? "rocket"
+          : mods.radial > 0 ? "thorn"
+          : (mods.pierce > 0 || mods.pierceAll) ? "drill"
+          : mods.spread > 0 ? "fan"
+          : "arrow";
         shots.push({
           x: originX,
           y: originY,
@@ -1537,13 +1611,8 @@
           boom: mods.boom,
           boomerang: mods.boomerang,
           homing: mods.homing,
-          style: mods.homing ? "track"
-            : mods.boomerang ? "orbit"
-            : mods.boom > 0 ? "rocket"
-            : mods.radial > 0 ? "thorn"
-            : (mods.pierce > 0 || mods.pierceAll) ? "drill"
-            : mods.spread > 0 ? "fan"
-            : "arrow",
+          style,
+          dmg: dmg || DAMAGE[style] || DAMAGE.arrow,
           hit: new Set(),
         });
       }
@@ -1551,9 +1620,9 @@
         const picked = rankHostiles(originX, originY);
         const target = picked[0].plus;
         const base = Math.atan2(target.y - originY, target.x - originX);
-        if (mods.drone > 0 || mods.composite) makeShot(base, 0.8);
-        if (mods.droneB > 0 || mods.composite) makeShot(base + Math.PI / 2, 0.8);
-        if (mods.composite) makeShot(base + Math.PI / 4, 0.8);
+        if (mods.drone > 0 || mods.composite) makeShot(base, 0.8, DAMAGE.drone);
+        if (mods.droneB > 0 || mods.composite) makeShot(base + Math.PI / 2, 0.8, DAMAGE.drone);
+        if (mods.composite) makeShot(base + Math.PI / 4, 0.8, DAMAGE.drone);
         return;
       }
       const ranked = rankHostiles(originX, originY);
@@ -1572,10 +1641,10 @@
         makeShot(Math.atan2(other.y - originY, other.x - originX));
       }
       if (mods.brickFan) {
-        for (let k = 0; k < 8; k++) makeShot((Math.PI * 2 * k) / 8, 0.85);
+        for (let k = 0; k < 8; k++) makeShot((Math.PI * 2 * k) / 8, 0.85, DAMAGE.brick);
       }
       if (mods.radial > 0) {
-        for (let k = 0; k < mods.radial; k++) makeShot((Math.PI * 2 * k) / mods.radial, 0.9);
+        for (let k = 0; k < mods.radial; k++) makeShot((Math.PI * 2 * k) / mods.radial, 0.9, DAMAGE.thorn);
       }
       if (mods.lightning && ranked.length > 1) {
         const jumps = ranked.slice(1, 1 + mods.chain);
@@ -1583,7 +1652,7 @@
           flashes.push({
             x1: originX, y1: originY, x2: item.plus.x, y2: item.plus.y, life: 0.12, kind: "bolt",
           });
-          strike(item.plus);
+          strike(item.plus, DAMAGE.lightning);
         }
       }
       if (mods.laser) {
@@ -1601,7 +1670,7 @@
             const py = plus.y - oy;
             const along = px * Math.cos(ang) + py * Math.sin(ang);
             const off = Math.abs(-px * Math.sin(ang) + py * Math.cos(ang));
-            if (along > 0 && along < 700 && off < mods.laserWidth) strike(plus);
+            if (along > 0 && along < 700 && off < mods.laserWidth) strike(plus, DAMAGE.laser);
           }
         }
       }
@@ -1843,6 +1912,15 @@
       ctx.restore();
     }
 
+    function drawHpBar(x, y, hp, maxHp) {
+      const width = 30;
+      const ratio = Math.max(0, Math.min(1, hp / maxHp));
+      ctx.fillStyle = "rgba(226, 59, 59, 0.25)";
+      ctx.fillRect(x - width / 2, y - 30, width, 4);
+      ctx.fillStyle = "#e23b3b";
+      ctx.fillRect(x - width / 2, y - 30, width * ratio, 4);
+    }
+
     function drawPluses() {
       ctx.strokeStyle = "#e23b3b";
       ctx.lineWidth = 7;
@@ -1855,6 +1933,7 @@
         ctx.moveTo(p.x, p.y - 18);
         ctx.lineTo(p.x, p.y + 18);
         ctx.stroke();
+        if (plus.maxHp) drawHpBar(p.x, p.y, plus.hp, plus.maxHp);
       }
     }
 
@@ -1869,6 +1948,7 @@
         const p = worldToScreen(item.x, item.y);
         ctx.strokeRect(p.x - 26, p.y - 18, 52, 36);
         ctx.fillText("물리", p.x, p.y);
+        if (item.maxHp) drawHpBar(p.x, p.y, item.hp, item.maxHp);
       }
     }
 
@@ -1882,6 +1962,7 @@
         ctx.moveTo(p.x - 18, p.y);
         ctx.lineTo(p.x + 18, p.y);
         ctx.stroke();
+        if (minus.maxHp) drawHpBar(p.x, p.y, minus.hp, minus.maxHp);
       }
     }
 
