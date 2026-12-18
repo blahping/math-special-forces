@@ -636,7 +636,7 @@
     function zoom() {
       const view = viewSize();
       const phone = window.matchMedia("(pointer: coarse)").matches && Math.min(view.w, view.h) <= 520;
-      return phone ? 0.8 : 1;
+      return phone ? 0.8 / 1.15 : 1;
     }
     function playView() {
       const view = viewSize();
