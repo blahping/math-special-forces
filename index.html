@@ -92,6 +92,7 @@
     }
     .cards {
       position: fixed;
+      z-index: 30;
       inset: 0;
       display: flex;
       flex-direction: column;
@@ -558,6 +559,7 @@
       if (pool.length === 0) return;
       choosing = true;
       endTouch();
+      touchLayer.style.pointerEvents = "none";
       pausedLabel.hidden = true;
       pauseBtn.disabled = true;
       offered = takeWeighted(pool, Math.min(3, pool.length));
@@ -592,6 +594,7 @@
       refreshGauge();
       cardsEl.hidden = true;
       choosing = false;
+      touchLayer.style.pointerEvents = "";
       pauseBtn.disabled = false;
       if (names.length) showSynergy(names);
       if (gauge >= gaugeNeed) openCards();
@@ -1035,6 +1038,7 @@
       if (hp <= 0) {
         dead = true;
         endTouch();
+        touchLayer.style.pointerEvents = "none";
         document.getElementById("over").hidden = false;
         pauseBtn.disabled = true;
       }
